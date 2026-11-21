@@ -1,12 +1,12 @@
 [tool.poetry]
 name = "fitbit-data-pipeline"
-version = "1.0.3"
-description = "Fitbit Data Collection Pipeline"
+version = "2.0.0"
+description = "Open research pipeline for collecting sleep, step and heart-rate data from Fitbit devices (Google Health API or legacy Fitbit Web API), with non-parametric rest-activity rhythm measures"
 authors = ["Abiola Saka <abiola.saka@bristol.ac.uk>"]
 license = "MIT"
-homepage = "https://github.com/sleepdetectives/fitbit-data-collector"
-repository = "https://github.com/sleepdetectives/fitbit-data-collector"
-documentation = "https://zenodo.org/records/15351924"
+homepage = "https://github.com/sleepdetectives/fitbit-data-pipeline"
+repository = "https://github.com/sleepdetectives/fitbit-data-pipeline"
+documentation = "https://github.com/sleepdetectives/fitbit-data-pipeline#readme"
 readme = "README.md"
 
 [tool.poetry.dependencies]
@@ -24,9 +24,14 @@ cffi = ">=1.17,<2.0"
 [tool.poetry.scripts]
 fitbit-auth = "fitbit_data_pipeline.cli:start_server"
 fitbit-app = "fitbit_data_pipeline.cli:run_pipeline"
+fitbit-rar = "fitbit_data_pipeline.cli:run_rar"
 
 [tool.poetry.group.dev.dependencies]
-pytest = "^7.0"  # Optional: Add testing dependencies here
+pytest = ">=7.0"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
 
 [build-system]
 requires = ["poetry>=1.0"]

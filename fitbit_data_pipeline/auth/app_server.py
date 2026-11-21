@@ -1,8 +1,7 @@
 from pathlib import Path
 
 import fitbit_data_pipeline.Utility as util
-import os
-import sys
+from urllib.parse import urlencode
 
 from flask import Flask, request
 
@@ -19,16 +18,15 @@ def callback():
 
     code = request.args.get('code')
     state = request.args.get('state')
-    log.info(f"Received code: {code}, state: {state}")
-    #auth_path = os.path.abspath("../../auth_code.txt")
-    print(auth_path)
-    log.info(auth_path)
+    if not code:
+        log.warning(f"Authorisation callback without a code (error: {request.args.get('error')})")
+        return 'Authorisation was not completed. Please try again.', 400
+    # The authorisation code is a credential: do not print or log it.
+    log.info("Authorisation code received")
     with open(auth_path, "w") as file:
-        log.info("Got here...")
-        file.write(f"https://localhost:105/hello/?code={code}&state={state}")
-        log.info(f"Auth code written to {auth_path}")
-    return f'Authorization successfully received! You may close this tab', 200
-    #return request, 200
+        file.write(f"https://localhost:105/hello/?{urlencode({'code': code, 'state': state})}")
+    log.info(f"Redirect URL written to {auth_path}")
+    return 'Authorization successfully received! You may close this tab', 200
 
 if __name__ == '__main__':
     app.run(ssl_context='adhoc', port=105)

@@ -8,10 +8,25 @@ client_id = os.getenv("client_id")
 client_secret = os.getenv("client_secret")
 
 if not client_id or not client_secret:
-    log.error("Either client_id or client_secret not found in .env_")
-    raise ValueError("Either client_id or client_secret not found in .env_")
+    log.error("Either client_id or client_secret not found in .env")
+    raise ValueError("Either client_id or client_secret not found in .env")
 
 REDIRECT_URI = "https://localhost:105/hello/"
+
+# Data source: "google" (Google Health API, default) or "fitbit" (legacy Fitbit Web API, turned off
+# by Google on 2 November 2026; kept to document how earlier data sets were extracted).
+# Can also be set with backend=... in the .env file.
+BACKEND = os.getenv("backend", "google")
+
+# Google Health API scopes (https://developers.google.com/health/scopes). Remove a scope to skip that data.
+GOOGLE_SCOPES = [
+    "https://www.googleapis.com/auth/googlehealth.sleep.readonly",
+    "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
+    "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
+    "https://www.googleapis.com/auth/googlehealth.profile.readonly",
+]
+
+# Legacy Fitbit Web API settings (used only when BACKEND = "fitbit").
 FITBIT_API_BASE_URL = 'https://api.fitbit.com'
 FITBIT_SLEEP_ENDPOINT_RANGE = '/1.2/user/{fitbit_device_id}/sleep/date/{start_date}/{end_date}.json'
 FITBIT_SLEEP_ENDPOINT_EACH = '/1.2/user/{fitbit_device_id}/sleep/date/{sleep_date}.json'

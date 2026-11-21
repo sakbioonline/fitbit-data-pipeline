@@ -1,10 +1,26 @@
+cff-version: 1.2.0
 message: "If you use this pipeline, please cite it as below:"
-title: "An Open Pipeline for Longitudinal Sleep and Activity Extraction form Fitbit Devices"
+title: "An Open Pipeline for Longitudinal Sleep and Activity Extraction from Fitbit Devices"
+abstract: >-
+  Open research pipeline that authorises study participants, collects sleep, minute-level step
+  and heart-rate data from Fitbit devices (Google Health API, or the legacy Fitbit Web API),
+  writes them to analysis-ready CSV files, and computes non-parametric rest-activity rhythm
+  measures (IS, IV, M10, L5, RA and M10/L5 midpoints) with documented processing options.
 authors:
 - family-names: "Saka"
   given-names: "Abiola"
   affiliation: "University of Bristol"
   orcid: "https://orcid.org/0009-0002-0881-065X"
-date-released: 2025-04-29
-version: 1.0.1
+version: 2.0.0
+# Update date-released and doi to the v2.0.0 Zenodo record when the release is published.
+date-released: 2026-11-21
 doi: 10.5281/zenodo.15351924
+repository-code: "https://github.com/sleepdetectives/fitbit-data-pipeline"
+license: MIT
+keywords:
+  - Fitbit
+  - Google Health API
+  - sleep
+  - actigraphy
+  - rest-activity rhythm
+  - wearables

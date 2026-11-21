@@ -1,0 +1,20 @@
+# IDE and Python caches
+.idea/
+.vscode/
+__pycache__/
+*.pyc
+.pytest_cache/
+venv/
+.venv/
+
+# Credentials and participant data (never commit)
+.env
+tokens/
+auth_code.txt
+participants_.csv
+participants.csv
+
+# Pipeline output
+logs/
+processed_data/
+raw_sleep_data/
