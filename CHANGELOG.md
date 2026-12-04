@@ -18,6 +18,7 @@
 - **Automatic retries.** Requests that hit a rate limit or a temporary server error (HTTP 429/500/503/504) are retried with exponential back-off.
 
 ### Changed
+- **One sign-in per account.** OAuth tokens are saved per account (`tokens/<fitbit_id>_token.json`) instead of per participant, so participants who share a device are signed in to once. A saved token whose access token has expired is refreshed instead of starting a new browser sign-in, and the saved token is re-read before each request in case another participant on the same account refreshed it. Token files saved by v1.x (`<pid>_token.json`) are not read; each account signs in once again.
 - **Legacy Fitbit Web API backend.** It is kept for reproducibility of data sets extracted with v1.x, and now explains the HTTP 410 error it receives.
 - **Output location.** Output CSVs are written to `processed_data/` in the working directory, the same place as `raw_sleep_data/`, `tokens/` and `logs/`. Previously the folder was resolved relative to the installed package.
 - **Raw sleep JSON** contains the raw API response of whichever backend was used.

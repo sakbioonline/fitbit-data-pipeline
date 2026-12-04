@@ -110,23 +110,26 @@ class ParticipantManager:
     #     except FileNotFoundError:
     #         print("No tokens file found. All participants need to be authorized.")
 
-    def locate_token(self, pid):
-        return self.tokens_dir / f"{pid}_token.json"
+    @staticmethod
+    def token_key(participant):
+        """Tokens belong to an account, not a participant. Participants who share a device (and so the
+        device's account) share one token file, so each account is signed in to only once."""
+        return participant.assigned_fitbit or participant.participant_id
+
+    def locate_token(self, key):
+        return self.tokens_dir / f"{key}_token.json"
 
     def save_token(self, participant):
-        path = self.locate_token(participant.participant_id)
+        path = self.locate_token(self.token_key(participant))
         with open(path, "w") as file:
             json.dump(participant.token, file)
-        log.info(f"Token successfully saved for user {participant.participant_id}")
-        #print(f"Token successfully saved for user {participant.participant_id}")
+        log.info(f"Token saved for account {self.token_key(participant)} (participant {participant.participant_id})")
 
     def load_token(self, participant):
-        user_token = self.locate_token(participant.participant_id)
+        user_token = self.locate_token(self.token_key(participant))
         if not user_token.exists():
-            log.info(f"Token for user {participant.participant_id} not found!")
-            #print(f"Token for user {participant.participant_id} not found!")
+            log.info(f"No saved token for account {self.token_key(participant)} (participant {participant.participant_id})")
             return None
-        else:
-            with open(user_token, "r") as file:
-                participant.token = json.load(file)
-                return True
+        with open(user_token, "r") as file:
+            participant.token = json.load(file)
+            return True

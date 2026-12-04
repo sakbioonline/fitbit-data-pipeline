@@ -350,3 +350,75 @@ def test_refresh_does_not_print_or_log_tokens(collector_parts, monkeypatch, caps
         assert "SECRET" not in open(handler.baseFilename).read()
     assert p.token["refresh_token"] == "SECRET-REFRESH"  # kept when the server does not resend it
     assert p.token["access_token"] == "NEW-SECRET-ACCESS"
+
+
+# ---------------- Shared devices: one token per account ----------------
+
+def _second_participant(pm, pid="P2", account="ABC"):
+    from fitbit_data_pipeline.Classes.Participant import Participant
+    p2 = Participant(pid, 9, ("2024-11-10", "2024-11-11"), ["2024-11-10", "2024-11-11"])
+    p2.assigned_fitbit = account
+    pm.add_participant(p2)
+    return p2
+
+
+def _no_browser(monkeypatch):
+    import fitbit_data_pipeline.Classes.DataCollector as dcmod
+
+    def fail(*a, **k):
+        raise AssertionError("browser sign-in should not be needed")
+    monkeypatch.setattr(dcmod.webbrowser, "open", fail)
+    monkeypatch.setattr("builtins.input", fail)
+
+
+def test_token_file_is_keyed_by_account(collector_parts):
+    DataCollector, pm, p = collector_parts
+    pm.save_token(p)
+    assert pm.locate_token("ABC").exists()
+    assert not pm.locate_token("P1").exists()
+    p2 = _second_participant(pm)
+    assert pm.load_token(p2) and p2.token == p.token
+    assert pm.load_token(_second_participant(pm, "P3", "XYZ")) is None  # another device's account
+
+
+def test_second_participant_on_device_reuses_token(collector_parts, monkeypatch):
+    DataCollector, pm, p = collector_parts
+    pm.save_token(p)
+    _no_browser(monkeypatch)
+    p2 = _second_participant(pm)
+    DataCollector("cid", "secret", "https://localhost:105/hello/",
+                  backend=GoogleHealthBackend()).get_fitbit_oauth(p2, pm)
+    assert p2.is_authorized
+
+
+def test_expired_shared_token_is_refreshed_not_signed_in_again(collector_parts, monkeypatch):
+    DataCollector, pm, p = collector_parts
+    p.token = dict(p.token, expires_at=1)
+    pm.save_token(p)
+    _no_browser(monkeypatch)
+    import fitbit_data_pipeline.Classes.DataCollector as dcmod
+
+    class RefreshSession:
+        def __init__(self, *a, **k):
+            pass
+
+        def refresh_token(self, url, **kw):
+            return {"access_token": "NEW", "token_type": "Bearer", "expires_at": 4102444800}
+    monkeypatch.setattr(dcmod, "OAuth2Session", RefreshSession)
+    p2 = _second_participant(pm)
+    DataCollector("cid", "secret", "https://localhost:105/hello/",
+                  backend=GoogleHealthBackend()).get_fitbit_oauth(p2, pm)
+    assert p2.is_authorized
+    saved = json.load(open(pm.locate_token("ABC")))
+    assert saved["access_token"] == "NEW" and saved["refresh_token"] == "SECRET-REFRESH"
+
+
+def test_collection_uses_token_refreshed_by_another_participant(collector_parts):
+    DataCollector, pm, p = collector_parts
+    pm.save_token(p)
+    p2 = _second_participant(pm)
+    p2.token = dict(p.token, access_token="NEW", refresh_token="ROTATED")
+    pm.save_token(p2)  # e.g. Fitbit rotates refresh tokens on every refresh
+    dc = DataCollector("cid", "secret", "https://localhost:105/hello/", backend=FitbitWebBackend())
+    dc.ensure_token_valid(p, pm)
+    assert p.token["refresh_token"] == "ROTATED"

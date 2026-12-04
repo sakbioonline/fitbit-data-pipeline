@@ -2,7 +2,7 @@
 
 An open research pipeline for studies that use Fitbit devices. It:
 
-- authorises each participant's account (OAuth 2.0) and checks it matches the device assigned in the participant file;
+- authorises each device's account (OAuth 2.0) and checks it matches the device assigned in the participant file. Participants who share a device share its account, so each account is signed in to once;
 - collects sleep logs (summary and 30-second stages), minute-level step counts and minute-level heart rate for the study days;
 - writes the data to analysis-ready CSV files with the same columns whichever data source is used;
 - computes non-parametric rest–activity rhythm (RAR) measures from the step counts, with each processing choice selectable and documented.
@@ -33,11 +33,15 @@ The Google Health backend is built from Google's published documentation and tes
 3. Note Google's restrictions:
    - All Google Health scopes are *restricted*.
    - An unverified app can authorise at most 100 users. More than that needs Google's verification and security review.
-   - While the OAuth consent screen is in *Testing* mode, refresh tokens expire after 7 days, so participants would need to re-authorise.
+   - While the OAuth consent screen is in *Testing* mode, refresh tokens expire after 7 days, so each account would need to be signed in to again.
    - Rate limit: 300 requests per minute per user.
 4. Scopes requested (`GOOGLE_SCOPES` in `config.py`): `googlehealth.sleep.readonly`, `googlehealth.activity_and_fitness.readonly` (steps), `googlehealth.health_metrics_and_measurements.readonly` (heart rate) and `googlehealth.profile.readonly`. Remove a scope to skip that data type.
 
 The participant file's `fitbit_id` is matched against both identifiers Google returns for the account: `legacyUserId` (the Fitbit user ID used before the migration) and `healthUserId`. Existing participant files therefore keep working.
+
+### Shared devices
+
+Studies often pass one device between participants, each wearing it for their own dates. The data then sits in the device's account, and the participant file lists each participant with the same `fitbit_id`. The pipeline signs in to that account once, at the first participant who uses it, and reuses the token (refreshing it when needed) for the others. Each participant's data is downloaded only for their own collection dates. If two participants' dates on the same device overlap, the overlapping days appear for both.
 
 ## Project structure
 
@@ -51,7 +55,7 @@ The participant file's `fitbit_id` is matched against both identifiers Google re
 - Created when the pipeline runs (in the working directory):
   - `processed_data/` – output CSVs
   - `raw_sleep_data/` – raw sleep responses (JSON)
-  - `tokens/` – participants' OAuth tokens
+  - `tokens/` – OAuth tokens, one file per account (`<fitbit_id>_token.json`)
   - `logs/`
 
 `tokens/`, `.env`, participant files and all outputs contain personal data or credentials. They are listed in `.gitignore`; do not commit or share them.

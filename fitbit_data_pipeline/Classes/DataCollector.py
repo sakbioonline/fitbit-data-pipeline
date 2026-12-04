@@ -39,9 +39,11 @@ class DataCollector:
     def is_token_expired(self, token: dict) -> bool:
         if 'expires_at' not in token:
             return True
-        return time.time() > token['expires_at']
+        return time.time() > token['expires_at'] - 60
 
     def ensure_token_valid(self, participant, pm):
+        # Reload the saved token: another participant on the same account may have refreshed it.
+        pm.load_token(participant)
         self.token = participant.token
         if self.token and 'expires_at' in self.token and datetime.now().timestamp() > self.token['expires_at']:
             log.info(f"Access token expired for {participant.participant_id}, refreshing...")
@@ -65,11 +67,23 @@ class DataCollector:
     def get_fitbit_oauth(self, participant: Participant, participant_manager: ParticipantManager):
         """Authorise a participant: use a saved token if still valid, otherwise run the browser consent flow."""
         participant_manager.load_token(participant)
-        if participant.token and not self.is_token_expired(participant.token):
-            log.info(f"Participant {participant.participant_id} already authorized with a valid token.")
-            print(f"Participant {participant.participant_id} already authorized with a valid token.")
-            participant.is_authorized = True
-            return  # No need to re-authorize
+        account = participant_manager.token_key(participant)
+        if participant.token:
+            if not self.is_token_expired(participant.token):
+                log.info(f"Participant {participant.participant_id}: using the saved token for account {account}.")
+                print(f"Participant {participant.participant_id}: using the saved token for account {account}.")
+                participant.is_authorized = True
+                return  # No need to re-authorize
+            if participant.token.get('refresh_token'):
+                self.token = participant.token
+                try:
+                    self.refresh_access_token(participant, participant_manager)
+                    participant.is_authorized = True
+                    return
+                except Exception as ex:  # e.g. refresh token expired or revoked: sign in again
+                    log.warning(f"Could not refresh the token for account {account}: {type(ex).__name__}. "
+                                f"Signing in again.")
+                    participant.token = None
 
         oauth = OAuth2Session(self.client_id, redirect_uri=self.redirect_uri, scope=self.SCOPES)
         authorization_url, state = self.backend.authorization_url(oauth)
@@ -82,7 +96,8 @@ class DataCollector:
 
         webbrowser.open(self.backend.logout_url)
         time.sleep(5)
-        print(f"Log into the account for user {participant.participant_id}. Then press the enter key")
+        print(f"Log into the account {account} (participant {participant.participant_id}). "
+              f"Then press the enter key")
         input()
         webbrowser.open(authorization_url)
         timeout = 30
