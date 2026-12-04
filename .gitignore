@@ -12,6 +12,7 @@ venv/
 tokens/
 auth_code.txt
 /participants*.csv
+/participants_skip.txt
 
 # Pipeline output
 logs/

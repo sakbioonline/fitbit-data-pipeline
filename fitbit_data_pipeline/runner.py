@@ -13,7 +13,42 @@ client_secret = os.getenv("client_secret")
 redirect_uri = cfg.REDIRECT_URI
 
 
-def execute():
+SKIP_FILE = "participants_skip.txt"
+
+
+def load_skip_list(path):
+    """Participant IDs to leave out of a run: one per line; blank lines and text after '#' are ignored.
+    A missing file means nobody is skipped."""
+    if not os.path.exists(path):
+        return set()
+    with open(path, "r") as file:
+        return {line.split("#", 1)[0].strip() for line in file} - {""}
+
+
+def downloaded_pids(output_path):
+    """Participants already in the output: those with step data in all_step_counts.csv."""
+    path = os.path.join(output_path, "all_step_counts.csv")
+    if not os.path.exists(path):
+        return set()
+    import pandas as pd
+    return set(pd.read_csv(path, usecols=["pid"], dtype={"pid": str})["pid"].str.strip())
+
+
+def parse_args(argv=None):
+    import argparse
+    parser = argparse.ArgumentParser(
+        prog="fitbit-app",
+        description="Collect data for the participants in participants_.csv. Participants already in "
+                    "processed_data/ and those listed in participants_skip.txt are skipped.")
+    parser.add_argument("--refresh", nargs="+", metavar="PID", default=[],
+                        help="download these participants again even if they are already in processed_data/")
+    parser.add_argument("--refresh-all", action="store_true",
+                        help="download every participant in the file again (the skip list still applies)")
+    return parser.parse_args(argv)
+
+
+def execute(argv=None):
+    args = parse_args(argv)
     root_folder = os.getcwd()
     print(f"Root folder: {root_folder}")
     output_path = os.path.join(root_folder, "logs")
@@ -29,7 +64,21 @@ def execute():
             #log.info("Welcome Here!")
             participants = []
             devices = []
+            skip = load_skip_list(os.path.join(root_folder, SKIP_FILE))
+            if skip:
+                print(f"Skipping {len(skip)} participant(s) listed in {SKIP_FILE}")
+            done = set() if args.refresh_all else downloaded_pids(os.path.join(root_folder, "processed_data"))
+            done -= set(args.refresh)
+            n_done = 0
             for p in p_data:
+                pid = p["pid"].strip()
+                if pid in skip:
+                    log.info(f"{pid} is listed in {SKIP_FILE} and is skipped")
+                    continue
+                if pid in done:
+                    n_done += 1
+                    log.info(f"{pid} is already in processed_data and is skipped (use --refresh {pid} to download again)")
+                    continue
                 #print(p["pid"] + p["age"] )
                # print(p["study_period"].split(',') )
                 try:
@@ -39,6 +88,11 @@ def execute():
                     devices.append(device)
                 except Exception as e:
                     log.error(f"Skipping - {e}")
+            if n_done:
+                print(f"Skipping {n_done} participant(s) already in processed_data (use --refresh to download again)")
+            if not participants:
+                print("Nobody to download.")
+                return
             for participant, device in zip(participants, devices):
                 try:
                     participant_manager.add_participant(participant)

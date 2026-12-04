@@ -198,7 +198,10 @@ class GoogleHealthBackend(Backend):
 
 
 def steps_to_minutes(points: list, day: str, pid) -> pd.DataFrame:
-    """Minute-level step counts for one local day (00:00-23:59), 0 where there is no data point."""
+    """Minute-level step counts for one local day (00:00-23:59), 0 where there is no data point.
+    A day with no data points at all (device not worn or not synced) gives no rows, not 1440 zeros."""
+    if not points:
+        return pd.DataFrame(columns=STEP_COLUMNS)
     day_start = pd.Timestamp(day)
     minutes = np.zeros(1440)
     for point in points:

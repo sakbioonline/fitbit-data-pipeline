@@ -422,3 +422,72 @@ def test_collection_uses_token_refreshed_by_another_participant(collector_parts)
     dc = DataCollector("cid", "secret", "https://localhost:105/hello/", backend=FitbitWebBackend())
     dc.ensure_token_valid(p, pm)
     assert p.token["refresh_token"] == "ROTATED"
+
+
+def test_steps_and_hr_kept_when_no_sleep(collector_parts, monkeypatch, tmp_path):
+    DataCollector, pm, p = collector_parts
+    routes = [r for r in fitbit_routes() if r[0] != "/sleep/date/"] + [("/sleep/date/", lambda q: (200, {"sleep": []}))]
+    _patch_session(monkeypatch, routes)
+    out = tmp_path / "out"
+    DataCollector("cid", "secret", "https://localhost:105/hello/", backend=FitbitWebBackend()).collect_fitbit_data(
+        pm, output_path=str(out))
+    assert sorted(os.listdir(out)) == ["all_heart_rate.csv", "all_step_counts.csv"]
+    assert set(pd.read_csv(out / "all_step_counts.csv").pid) == {"P1"}
+
+
+def test_skip_list(tmp_path):
+    from fitbit_data_pipeline.runner import load_skip_list
+    assert load_skip_list(str(tmp_path / "missing.txt")) == set()
+    f = tmp_path / "participants_skip.txt"
+    f.write_text("P03   # no data on the account\n\n# downloaded 2026-12-04\nP05\n  P12  \n")
+    assert load_skip_list(str(f)) == {"P03", "P05", "P12"}
+
+
+def test_merge_keeps_other_participants_and_replaces_rerun(collector_parts, monkeypatch, tmp_path):
+    DataCollector, pm, p = collector_parts
+    out = tmp_path / "out"
+    out.mkdir()
+    pd.DataFrame({"pid": ["P0", "P1"], "date": ["2024-01-01", "2024-01-01"], "time": ["00:00:00"] * 2,
+                  "activity_steps": [5, 999]}).to_csv(out / "all_step_counts.csv", index=False)
+    pd.DataFrame({"pid": ["P0"], "date": ["2024-01-01"], "time": ["00:00:00"], "heart_rate": [60]}).to_csv(
+        out / "all_heart_rate.csv", index=False)
+    _patch_session(monkeypatch, fitbit_routes())
+    DataCollector("cid", "secret", "https://localhost:105/hello/", backend=FitbitWebBackend()).collect_fitbit_data(
+        pm, output_path=str(out))
+    steps = pd.read_csv(out / "all_step_counts.csv", dtype={"pid": str})
+    assert steps[steps.pid == "P0"].activity_steps.tolist() == [5]       # earlier participant kept
+    assert 999 not in steps[steps.pid == "P1"].activity_steps.tolist()   # re-run participant replaced
+    assert len(steps[steps.pid == "P1"]) == 4                             # 2 minutes x 2 days
+    assert set(pd.read_csv(out / "all_heart_rate.csv", dtype={"pid": str}).pid) == {"P0", "P1"}
+    assert (out / "all_sleep_data.csv").exists()
+
+
+def test_failed_participant_leaves_earlier_output_alone(collector_parts, monkeypatch, tmp_path):
+    DataCollector, pm, p = collector_parts
+    out = tmp_path / "out"
+    out.mkdir()
+    pd.DataFrame({"pid": ["P1"], "date": ["2024-01-01"], "time": ["00:00:00"], "activity_steps": [7]}).to_csv(
+        out / "all_step_counts.csv", index=False)
+    routes = fitbit_routes()
+    routes[0] = ("/activities/steps/date/", lambda q: (403, {}))
+    _patch_session(monkeypatch, routes)
+    DataCollector("cid", "secret", "https://localhost:105/hello/", backend=FitbitWebBackend()).collect_fitbit_data(
+        pm, output_path=str(out))
+    assert pd.read_csv(out / "all_step_counts.csv").activity_steps.tolist() == [7]
+    assert not (out / "all_sleep_data.csv").exists()  # no partial data from the failed participant
+
+
+def test_downloaded_pids_and_refresh_args(tmp_path):
+    from fitbit_data_pipeline.runner import downloaded_pids, parse_args
+    assert downloaded_pids(str(tmp_path)) == set()
+    pd.DataFrame({"pid": ["P05", "P05", "P12"], "activity_steps": [1, 2, 3]}).to_csv(
+        tmp_path / "all_step_counts.csv", index=False)
+    assert downloaded_pids(str(tmp_path)) == {"P05", "P12"}
+    a = parse_args(["--refresh", "P28", "P30"])
+    assert a.refresh == ["P28", "P30"] and not a.refresh_all
+    assert parse_args([]).refresh == [] and parse_args(["--refresh-all"]).refresh_all
+
+
+def test_google_day_without_step_points_gives_no_rows():
+    assert gh.steps_to_minutes([], "2024-11-05", "P1").empty
+    assert gh.steps_to_minutes([], "2024-11-05", "P1").columns.tolist() == ["pid", "date", "time", "activity_steps"]

@@ -186,17 +186,18 @@ class DataCollector:
             sleep_stages = sleep_stages.sort_values(by=['pid', 'date', 'time'], ascending=[True, True, True])
         return sorted_sleep, sleep_stages
 
-    def collect_fitbit_data(self, participant_manager: ParticipantManager, output_path: str = None):
+    def collect_fitbit_data(self, participant_manager: ParticipantManager, output_path: str = None,
+                            merge: bool = True):
         """Collect data for all active sessions and write the output CSVs to ``output_path``
-        (default: processed_data in the current working directory)."""
+        (default: processed_data in the current working directory). With ``merge`` (the default) the output is
+        combined with what is already there; otherwise it is overwritten."""
         if output_path is None:
             output_path = os.path.join(os.getcwd(), "processed_data")
         os.makedirs(output_path, exist_ok=True)
         active_sessions = participant_manager.get_active_sessions()
-        all_participant = []
-        all_participant_intraday_steps = []
-        all_participant_intraday_hr = []
-        all_participant_sleep_stages = []
+        frames = {"all_sleep_data.csv": [], "all_fitbit_ss.csv": [], "all_step_counts.csv": [],
+                  "all_heart_rate.csv": []}
+        collected = set()
         for session in active_sessions:
             participant = session.participant
             if participant.participant_id in participant_manager.participants_error:
@@ -209,37 +210,46 @@ class DataCollector:
             try:
                 df_sleep, df_sleep_stages = self.collect_sleep_data(session, participant_manager)
                 if df_sleep is None:
-                    print(f"No sleep data was found for user {user_id}.")
-                    continue
-                all_participant.append(df_sleep)
-                if df_sleep_stages is not None:
-                    all_participant_sleep_stages.append(df_sleep_stages)
+                    # Still collect steps and heart rate: they are needed for RAR measures even without sleep logs.
+                    print(f"No sleep data was found for participant {participant.participant_id}; "
+                          f"collecting steps and heart rate only.")
+                df_steps = df_hr = None
                 if self.backend.has_steps or self.backend.has_heart_rate:
                     df_steps, df_hr = self.collect_intraday_data(session, participant_manager)
-                    if df_steps is not None:
-                        all_participant_intraday_steps.append(df_steps)
-                    if df_hr is not None:
-                        all_participant_intraday_hr.append(df_hr)
             except Exception as ex:
                 log.error(f"Error collecting data for participant {participant.participant_id}: {str(ex)}")
                 print(f"Error collecting data for participant {participant.participant_id}: {str(ex)}")
                 continue
-        if not all_participant:
+            # Only participants whose collection finished are written, so a failure never leaves partial data.
+            collected.add(participant.participant_id)
+            for name, df in (("all_sleep_data.csv", df_sleep), ("all_fitbit_ss.csv", df_sleep_stages),
+                             ("all_step_counts.csv", df_steps), ("all_heart_rate.csv", df_hr)):
+                if df is not None and not df.empty:
+                    frames[name].append(df)
+        if not collected:
             print("No data to process. All participants were skipped/failed")
             return
-        # sleep summary and stages
-        pd.concat(all_participant, ignore_index=True).to_csv(os.path.join(output_path, "all_sleep_data.csv"),
-                                                             index=False)
-        if all_participant_sleep_stages:
-            pd.concat(all_participant_sleep_stages, ignore_index=True).to_csv(
-                os.path.join(output_path, "all_fitbit_ss.csv"), index=False)
-        # intraday data
-        if all_participant_intraday_steps:
-            pd.concat(all_participant_intraday_steps, ignore_index=True).to_csv(
-                os.path.join(output_path, "all_step_counts.csv"), index=False)
-        if all_participant_intraday_hr:
-            pd.concat(all_participant_intraday_hr, ignore_index=True).to_csv(
-                os.path.join(output_path, "all_heart_rate.csv"), index=False)
+        for name, new_frames in frames.items():
+            self._write_output(os.path.join(output_path, name), new_frames, collected, merge)
+
+    @staticmethod
+    def _write_output(path, new_frames, collected, merge):
+        """Write one output CSV. With ``merge``, rows of participants collected in this run replace their earlier
+        rows and every other participant's rows are kept, so runs over a growing participant file add up."""
+        parts = []
+        if merge and os.path.exists(path):
+            old = pd.read_csv(path, dtype={"pid": str})
+            parts.append(old[~old["pid"].isin(collected)])
+        parts.extend(new_frames)
+        parts = [df for df in parts if not df.empty]
+        if not parts:
+            if os.path.exists(path) and merge:
+                # Every earlier row belonged to participants re-collected without data of this type.
+                pd.read_csv(path, nrows=0).to_csv(path, index=False)
+            return
+        out = pd.concat(parts, ignore_index=True)
+        # Group by participant; a stable sort keeps each participant's rows in the order they were collected.
+        out.sort_values("pid", kind="stable", key=lambda c: c.astype(str)).to_csv(path, index=False)
 
     # Name that does not refer to one data source.
     collect_data = collect_fitbit_data

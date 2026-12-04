@@ -105,11 +105,33 @@ backend = "google"           # or "fitbit" for the legacy Fitbit Web API
 
 3. Copy `sample_files/config_.py` to `config.py` in the working directory if you do not have one.
 
+4. Optional: to leave participants out of every run without removing them from the participant file (for example withdrawn participants, or accounts with no data), list their IDs in `participants_skip.txt` in the working directory, one per line. Text after `#` is a comment.
+
+```
+P03   # no data on the account
+P05
+```
+
 Sample files are in `sample_files/`.
 
 ## Output files
 
 All files are written to `processed_data/`.
+
+### Running again as the participant file grows
+
+Each run adds to the files in `processed_data/` rather than overwriting them, so the participant file can simply grow:
+
+- Participants already in `processed_data/` (those with step data) are skipped, before any sign-in.
+- Participants downloaded in the run replace their own earlier rows; everyone else's rows are kept.
+- A participant whose download fails is left as before, with no partial data written.
+
+To download someone again, for example after a late sync, name them; to download everyone again, use `--refresh-all`:
+
+```
+python main.py --refresh P28 P30
+python main.py --refresh-all
+```
 
 | File | Columns |
 |---|---|
