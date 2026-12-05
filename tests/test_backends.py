@@ -491,3 +491,38 @@ def test_downloaded_pids_and_refresh_args(tmp_path):
 def test_google_day_without_step_points_gives_no_rows():
     assert gh.steps_to_minutes([], "2024-11-05", "P1").empty
     assert gh.steps_to_minutes([], "2024-11-05", "P1").columns.tolist() == ["pid", "date", "time", "activity_steps"]
+
+
+def test_write_rar_after_download(tmp_path):
+    from fitbit_data_pipeline.runner import parse_args, write_rar
+    assert write_rar(str(tmp_path), ["original"]) == []  # nothing downloaded yet
+    rng = np.random.default_rng(0)
+    days = pd.date_range("2024-11-05", periods=5).strftime("%Y-%m-%d")
+    times = pd.date_range("2024-01-01", periods=1440, freq="min").strftime("%H:%M:%S")
+    steps = pd.DataFrame([(pid, d, t, int(rng.integers(0, 40)) if 7 <= int(t[:2]) < 22 else 0)
+                          for pid in ["P1", "P2"] for d in days for t in times],
+                         columns=["pid", "date", "time", "activity_steps"])
+    steps.to_csv(tmp_path / "all_step_counts.csv", index=False)
+    written = write_rar(str(tmp_path), ["original", "noon_centre"])
+    assert [os.path.basename(w) for w in written] == ["rar_original.csv", "rar_noon_centre.csv"]
+    out = pd.read_csv(tmp_path / "rar_original.csv", dtype={"pid": str})
+    assert set(out.pid) == {"P1", "P2"} and {"IS", "IV", "RA", "M10", "L5"} <= set(out.columns)
+    assert parse_args([]).rar_preset == ["original"] and not parse_args([]).no_rar
+    assert parse_args(["--rar-preset", "original", "noon_centre"]).rar_preset == ["original", "noon_centre"]
+
+
+def test_locked_output_file_does_not_stop_the_run(collector_parts, monkeypatch, tmp_path, capsys):
+    DataCollector, pm, p = collector_parts
+    _patch_session(monkeypatch, fitbit_routes())
+    dc = DataCollector("cid", "secret", "https://localhost:105/hello/", backend=FitbitWebBackend())
+    real = DataCollector._write_output
+
+    def locked(path, *a):
+        if path.endswith("all_step_counts.csv"):
+            raise PermissionError(13, "Permission denied")
+        return real(path, *a)
+    monkeypatch.setattr(DataCollector, "_write_output", staticmethod(locked))
+    out = tmp_path / "out"
+    dc.collect_fitbit_data(pm, output_path=str(out))
+    assert "--refresh P1" in capsys.readouterr().out
+    assert sorted(os.listdir(out)) == ["all_fitbit_ss.csv", "all_heart_rate.csv", "all_sleep_data.csv"]

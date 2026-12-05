@@ -230,7 +230,15 @@ class DataCollector:
             print("No data to process. All participants were skipped/failed")
             return
         for name, new_frames in frames.items():
-            self._write_output(os.path.join(output_path, name), new_frames, collected, merge)
+            try:
+                self._write_output(os.path.join(output_path, name), new_frames, collected, merge)
+            except PermissionError:
+                # Usually the file is open in Excel. The other files are still written; participants missing from
+                # all_step_counts.csv are downloaded again on the next run.
+                msg = (f"Could not write {name}: it may be open in another program (e.g. Excel). Close it and run "
+                       f"again with --refresh {' '.join(sorted(collected))}")
+                log.error(msg)
+                print(msg)
 
     @staticmethod
     def _write_output(path, new_frames, collected, merge):

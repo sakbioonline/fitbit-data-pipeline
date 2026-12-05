@@ -34,6 +34,25 @@ def downloaded_pids(output_path):
     return set(pd.read_csv(path, usecols=["pid"], dtype={"pid": str})["pid"].str.strip())
 
 
+def write_rar(output_path, presets):
+    """Compute RAR measures from all step data in output_path and write rar_<preset>.csv for each preset.
+    Runs on the whole merged file, so the RAR files always cover every participant downloaded so far."""
+    from fitbit_data_pipeline import rar
+    import pandas as pd
+    steps_path = os.path.join(output_path, "all_step_counts.csv")
+    if not os.path.exists(steps_path):
+        return []
+    steps = pd.read_csv(steps_path, dtype={"pid": str})
+    written = []
+    for preset in presets:
+        result = rar.compute_rar(steps, preset=preset)
+        path = os.path.join(output_path, f"rar_{preset}.csv")
+        result.to_csv(path, index=False)
+        print(f"RAR ({preset}): {result.pid.nunique()} participants, {len(result)} days written to {path}")
+        written.append(path)
+    return written
+
+
 def parse_args(argv=None):
     import argparse
     parser = argparse.ArgumentParser(
@@ -44,6 +63,11 @@ def parse_args(argv=None):
                         help="download these participants again even if they are already in processed_data/")
     parser.add_argument("--refresh-all", action="store_true",
                         help="download every participant in the file again (the skip list still applies)")
+    from fitbit_data_pipeline.rar import PRESETS
+    parser.add_argument("--rar-preset", nargs="+", choices=sorted(PRESETS), default=["original"], metavar="PRESET",
+                        help="RAR processing preset(s) to write after the download, as rar_<preset>.csv "
+                             f"(default: original; choices: {', '.join(sorted(PRESETS))})")
+    parser.add_argument("--no-rar", action="store_true", help="do not compute RAR measures")
     return parser.parse_args(argv)
 
 
@@ -92,7 +116,6 @@ def execute(argv=None):
                 print(f"Skipping {n_done} participant(s) already in processed_data (use --refresh to download again)")
             if not participants:
                 print("Nobody to download.")
-                return
             for participant, device in zip(participants, devices):
                 try:
                     participant_manager.add_participant(participant)
@@ -106,7 +129,8 @@ def execute(argv=None):
                     participant_manager.participants_error.append(participant.participant_id)
                     log.info(f"Participant {participant.participant_id} returned with error {e} and thus skipping")
             # Collect Data for All Participants
-            data_collector.collect_fitbit_data(participant_manager)
+            if participants:
+                data_collector.collect_fitbit_data(participant_manager)
 
 
             for participant in participants:
@@ -115,4 +139,11 @@ def execute(argv=None):
                     participant_manager.end_session(session, participant.study_period[1])
     except FileNotFoundError:
         print("Opps! No participant file found. Are you sure you have participants_.csv in fitbit_data_pipeline directory?.")
+        return
+    if not args.no_rar:
+        try:
+            write_rar(os.path.join(root_folder, "processed_data"), args.rar_preset)
+        except Exception as e:
+            log.error(f"RAR measures could not be computed: {e}")
+            print(f"RAR measures could not be computed: {e}")
 

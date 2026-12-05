@@ -139,6 +139,7 @@ python main.py --refresh-all
 | `all_fitbit_ss.csv` | pid, date, time, sleep_stage (30-second epochs: W, L, D, R) |
 | `all_step_counts.csv` | pid, date, time, activity_steps (one row per minute) |
 | `all_heart_rate.csv` | pid, date, time, heart_rate (one row per minute with data) |
+| `rar_<preset>.csv` | RAR measures per participant-day (see below), recomputed after every run from all step data |
 
 ![img_1.png](images/sleep_summary_sample.png)
 
@@ -171,6 +172,14 @@ Note: Fitbit advised that the device's own efficiency value is only valid for "c
 - **M10_midpoint** and **L5_midpoint** – clock times at the centre of those windows
 
 Each output row also has the day's total `steps` and flags `M10_tied` and `L5_tied`, which mark days where more than one window shares the extreme value.
+
+After each run, `python main.py` recomputes the measures from the whole `all_step_counts.csv` and writes `processed_data/rar_original.csv`. Choose other presets with `--rar-preset` (several are allowed), or skip the step with `--no-rar`:
+
+```
+python main.py --rar-preset original noon_centre
+```
+
+The measures can also be computed separately:
 
 ```python
 import pandas as pd

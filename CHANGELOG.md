@@ -16,6 +16,7 @@
   The defaults reproduce the processing of the original analysis in the accompanying *Sleep Advances* paper. `rar.PRESETS` names the variants in that paper's sensitivity analysis.
 - **Unit tests** (`tests/`), using synthetic data and mocked API responses.
 - **Incremental runs.** Output CSVs are merged with what is already in `processed_data/` instead of being overwritten: participants downloaded in a run replace their own rows and everyone else's are kept. Participants already in the output are skipped before sign-in; `--refresh PID ...` and `--refresh-all` download them again. A participant whose download fails writes nothing, so no partial data is left.
+- **RAR after each run.** `python main.py` writes `processed_data/rar_<preset>.csv` from all downloaded step data after every run (`--rar-preset`, default `original`; `--no-rar` to skip).
 - **Skip list.** Participant IDs listed in `participants_skip.txt` (optional, one per line, `#` comments) are always left out.
 - **Automatic retries.** Requests that hit a rate limit or a temporary server error (HTTP 429/500/503/504) are retried with exponential back-off.
 
@@ -27,6 +28,7 @@
 - **Raw sleep JSON** contains the raw API response of whichever backend was used.
 
 ### Fixed
+- An output file open in another program (e.g. Excel) stopped the whole run. Now a message names the file and the participants to refresh, and the other files are still written.
 - Steps and heart rate were not collected for a participant with no sleep records in the study period. They are now collected and written; only the sleep files leave that participant out.
 - `collect_intraday_data` and `collect_sleep_data` called `get_fitbit_oauth` without the participant manager, so they failed for participants who were not yet authorised.
 - Heart rate was collected only when the `activity` scope was also configured.
